@@ -1,0 +1,387 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>即時英翻中・Claude 解說</title>
+<style>
+  :root{--bg:#f6f5f1;--card:#fff;--ink:#1d1d1b;--mute:#6b6a65;--line:#e3e1da;--acc:#c2410c;--ok:#15803d;--warn:#b45309;--bad:#b91c1c}
+  @media (prefers-color-scheme:dark){:root{--bg:#161614;--card:#1f1f1c;--ink:#ecebe6;--mute:#9a988f;--line:#33322d;--acc:#fb923c}}
+  *{box-sizing:border-box}
+  body{margin:0;font:16px/1.6 system-ui,-apple-system,"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;background:var(--bg);color:var(--ink)}
+  header{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line);padding:10px 16px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+  h1{font-size:18px;margin:0 8px 0 0}
+  button{font:inherit;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:8px;padding:6px 12px;cursor:pointer}
+  button.primary{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600;min-width:110px}
+  button:disabled{opacity:.5;cursor:default}
+  select,input,textarea{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:6px 8px;width:100%}
+  label{font-size:13px;color:var(--mute);display:block;margin:10px 0 4px}
+  .row{display:flex;gap:10px}.row>*{flex:1}
+  .meter{width:160px;height:10px;border-radius:5px;background:var(--line);overflow:hidden;position:relative}
+  .meter i{position:absolute;inset:0 auto 0 0;width:0;background:var(--ok);transition:width .08s}
+  .status{font-size:13px;color:var(--mute)}
+  main{display:grid;grid-template-columns:320px 1fr;gap:16px;padding:16px;max-width:1400px;margin:auto}
+  @media (max-width:900px){main{grid-template-columns:1fr}}
+  aside{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px;align-self:start;position:sticky;top:70px;max-height:calc(100vh - 90px);overflow:auto}
+  aside h2{font-size:14px;margin:14px 0 0;border-top:1px solid var(--line);padding-top:12px}
+  aside h2:first-child{border:0;margin-top:0;padding-top:0}
+  .hint{font-size:12px;color:var(--mute);margin:4px 0 0}
+  #feed{display:flex;flex-direction:column;gap:12px;min-height:50vh}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 16px}
+  .en{font-size:15px;color:var(--mute)}
+  .en .low{text-decoration:underline wavy var(--warn);text-underline-offset:3px}
+  .zh{font-size:20px;line-height:1.55;margin-top:6px;font-weight:500}
+  .ex{font-size:14px;margin-top:8px;padding:8px 12px;border-left:3px solid var(--acc);background:color-mix(in srgb,var(--acc) 7%,transparent);border-radius:0 8px 8px 0;white-space:pre-wrap}
+  .ex:empty{display:none}
+  .meta{font-size:11px;color:var(--mute);margin-top:6px}
+  #interim{font-size:15px;color:var(--mute);font-style:italic;min-height:1.6em;padding:4px 16px}
+  .empty{color:var(--mute);text-align:center;padding:60px 20px}
+  #askOut{white-space:pre-wrap;font-size:14px;margin-top:8px}
+  footer{font-size:12px;color:var(--mute);padding:16px;text-align:center;border-top:1px solid var(--line)}
+  footer a{color:inherit}
+  .err{color:var(--bad)}
+  .chk{display:flex;gap:6px;align-items:center;font-size:13px;color:var(--ink);margin-top:8px}
+  .chk input{width:auto}
+</style>
+</head>
+<body>
+<header>
+  <h1>🎧 即時英翻中・Claude 解說</h1>
+  <button id="startBtn" class="primary">▶ 開始收音</button>
+  <div class="meter" title="輸入音量"><i id="meterBar"></i></div>
+  <span id="status" class="status">尚未開始</span>
+  <span style="flex:1"></span>
+  <button id="clearBtn">清除</button>
+  <button id="exportBtn">匯出 .md</button>
+</header>
+
+<main>
+<aside>
+  <h2>① API 金鑰（只存在你的瀏覽器）</h2>
+  <label>Anthropic API Key（翻譯與解說）</label>
+  <input id="anthropicKey" type="password" placeholder="sk-ant-...">
+  <label>Deepgram API Key（高準確度收音，建議）</label>
+  <input id="deepgramKey" type="password" placeholder="Deepgram key">
+  <p class="hint">金鑰存在本機 localStorage，只直接送往 api.anthropic.com 與 api.deepgram.com。</p>
+
+  <h2>② 收音</h2>
+  <label>語音辨識引擎</label>
+  <select id="engine">
+    <option value="deepgram">Deepgram Nova-3（準確度最高，推薦）</option>
+    <option value="webspeech">瀏覽器內建 Web Speech（免費，準確度較低）</option>
+  </select>
+  <label>音訊來源</label>
+  <select id="source">
+    <option value="mic">麥克風</option>
+    <option value="tab">分頁／系統音訊（YouTube、線上會議）</option>
+  </select>
+  <label>麥克風裝置</label>
+  <select id="device"><option value="">預設裝置</option></select>
+  <label>口音／語言</label>
+  <select id="lang">
+    <option value="en">英文（自動，多口音）</option>
+    <option value="en-US">美式英文</option>
+    <option value="en-GB">英式英文</option>
+    <option value="en-AU">澳洲英文</option>
+    <option value="en-IN">印度英文</option>
+  </select>
+  <div class="chk"><input id="noiseSup" type="checkbox" checked><span>降噪／回音消除（吵雜環境開；乾淨音源可關）</span></div>
+  <label>專有名詞／關鍵字（逗號分隔，提升辨識率）</label>
+  <textarea id="keyterms" rows="2" placeholder="例：Kubernetes, EBITDA, Dr. Nakamura"></textarea>
+  <p class="hint">Deepgram 會用這些詞強化辨識；Claude 也會參考以修正誤聽。</p>
+
+  <h2>③ 翻譯與解說</h2>
+  <label>主題／情境（讓翻譯更準）</label>
+  <input id="topic" placeholder="例：醫學研討會、財報電話會議、大學課堂">
+  <label>Claude 模型</label>
+  <select id="model">
+    <option value="claude-haiku-5-5">Haiku 5.5（最快，延遲最低）</option>
+    <option value="claude-sonnet-5-5">Sonnet 5.5（較準、較慢）</option>
+    <option value="claude-opus-5-5">Opus 5.5（最準、最慢最貴）</option>
+  </select>
+  <label>解說程度</label>
+  <select id="explain">
+    <option value="brief">簡短（術語、俚語、背景）</option>
+    <option value="detailed">詳細（含延伸說明）</option>
+    <option value="off">不解說，只翻譯</option>
+  </select>
+  <div class="chk"><input id="autoscroll" type="checkbox" checked><span>自動捲動到最新</span></div>
+
+  <h2>④ 問 Claude（針對目前內容）</h2>
+  <textarea id="askIn" rows="2" placeholder="例：剛剛講者的主要論點是什麼？"></textarea>
+  <button id="askBtn" style="margin-top:6px;width:100%">送出問題</button>
+  <div id="askOut"></div>
+</aside>
+
+<section>
+  <div id="interim"></div>
+  <div id="feed"><div class="empty" id="empty">按「開始收音」，英文語音會即時轉成文字、翻成中文並附上解說。<br>波浪底線＝辨識信心較低的字。</div></div>
+</section>
+</main>
+
+<footer>
+  資料來源：語音辨識 <a href="https://developers.deepgram.com/docs/live-streaming-audio" target="_blank" rel="noopener">Deepgram Live Streaming API</a>
+  ／ <a href="https://developer.mozilla.org/docs/Web/API/Web_Speech_API" target="_blank" rel="noopener">Web Speech API</a>；
+  翻譯與解說 <a href="https://docs.claude.com/en/api/messages" target="_blank" rel="noopener">Anthropic Claude Messages API</a>。
+  資料統計時點：即時（收音當下）。頁面更新時間：2026-12-18。
+</footer>
+
+<script>
+const $ = id => document.getElementById(id);
+const FIELDS = ['anthropicKey','deepgramKey','engine','source','device','lang','keyterms','topic','model','explain'];
+const CHECKS = ['noiseSup','autoscroll'];
+FIELDS.forEach(f => { const v = localStorage.getItem('lt_'+f); if (v !== null) $(f).value = v; $(f).addEventListener('change', () => localStorage.setItem('lt_'+f, $(f).value)); });
+CHECKS.forEach(f => { const v = localStorage.getItem('lt_'+f); if (v !== null) $(f).checked = v === '1'; $(f).addEventListener('change', () => localStorage.setItem('lt_'+f, $(f).checked ? '1':'0')); });
+
+const state = { running:false, stream:null, audioCtx:null, rec:null, ws:null, sr:null, keepAlive:null, utterances:[], finals:[], finalWords:[] };
+const setStatus = (t, cls='') => { $('status').textContent = t; $('status').className = 'status ' + cls; };
+
+// ---------- devices ----------
+async function listDevices(){
+  try{
+    const devs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audioinput');
+    const cur = localStorage.getItem('lt_device') || '';
+    $('device').innerHTML = '<option value="">預設裝置</option>' + devs.map(d => `<option value="${d.deviceId}">${d.label || '麥克風 ' + d.deviceId.slice(0,6)}</option>`).join('');
+    $('device').value = cur;
+  }catch(e){}
+}
+listDevices();
+navigator.mediaDevices?.addEventListener?.('devicechange', listDevices);
+
+// ---------- audio capture ----------
+async function getStream(){
+  const ns = $('noiseSup').checked;
+  if ($('source').value === 'tab'){
+    const s = await navigator.mediaDevices.getDisplayMedia({ video:true, audio:{ echoCancellation:false, noiseSuppression:false, autoGainControl:false }, systemAudio:'include' });
+    if (!s.getAudioTracks().length){ s.getTracks().forEach(t=>t.stop()); throw new Error('沒有抓到音訊：分享時請勾選「分享分頁音訊／系統音訊」'); }
+    return s;
+  }
+  const dev = $('device').value;
+  return navigator.mediaDevices.getUserMedia({ audio:{
+    deviceId: dev ? { exact: dev } : undefined, channelCount:1,
+    echoCancellation:ns, noiseSuppression:ns, autoGainControl:true } });
+}
+
+function startMeter(stream){
+  state.audioCtx = new AudioContext();
+  const src = state.audioCtx.createMediaStreamSource(stream);
+  const an = state.audioCtx.createAnalyser(); an.fftSize = 1024; src.connect(an);
+  const buf = new Float32Array(an.fftSize); let quietFor = 0;
+  const tick = () => {
+    if (!state.running) { $('meterBar').style.width = '0'; return; }
+    an.getFloatTimeDomainData(buf);
+    let peak = 0, sum = 0; for (const v of buf){ sum += v*v; peak = Math.max(peak, Math.abs(v)); }
+    const rms = Math.sqrt(sum / buf.length), pct = Math.min(100, rms * 400);
+    const bar = $('meterBar'); bar.style.width = pct + '%';
+    bar.style.background = peak > 0.98 ? 'var(--bad)' : pct < 3 ? 'var(--warn)' : 'var(--ok)';
+    quietFor = rms < 0.003 ? quietFor + 1 : 0;
+    if (peak > 0.98) setStatus('⚠ 音量過大（破音），請把麥克風拉遠或調低音量', 'err');
+    else if (quietFor > 300) setStatus('⚠ 很久沒收到聲音，檢查麥克風或音源');
+    requestAnimationFrame(tick);
+  };
+  tick();
+}
+
+// ---------- Deepgram ----------
+function startDeepgram(stream){
+  const key = $('deepgramKey').value.trim();
+  if (!key) throw new Error('請先填 Deepgram API Key（或改用 Web Speech 引擎）');
+  const p = new URLSearchParams({ model:'nova-3', language:$('lang').value, smart_format:'true', punctuate:'true',
+    interim_results:'true', endpointing:'400', utterance_end_ms:'1200', vad_events:'true', numerals:'true' });
+  $('keyterms').value.split(/[,，\n]/).map(s=>s.trim()).filter(Boolean).slice(0,50).forEach(k => p.append('keyterm', k));
+  const ws = new WebSocket('wss://api.deepgram.com/v1/listen?' + p, ['token', key]);
+  state.ws = ws;
+  const audioOnly = new MediaStream(stream.getAudioTracks());
+  const mime = ['audio/webm;codecs=opus','audio/webm','audio/ogg;codecs=opus'].find(m => MediaRecorder.isTypeSupported(m));
+  ws.onopen = () => {
+    setStatus('🔴 收音中（Deepgram Nova-3）');
+    state.rec = new MediaRecorder(audioOnly, mime ? { mimeType:mime, audioBitsPerSecond:128000 } : undefined);
+    state.rec.ondataavailable = e => { if (e.data.size && ws.readyState === 1) ws.send(e.data); };
+    state.rec.start(250);
+    state.keepAlive = setInterval(() => ws.readyState === 1 && ws.send(JSON.stringify({type:'KeepAlive'})), 8000);
+  };
+  ws.onmessage = ev => {
+    const d = JSON.parse(ev.data);
+    if (d.type === 'Results'){
+      const alt = d.channel?.alternatives?.[0]; if (!alt) return;
+      if (d.is_final){
+        if (alt.transcript){ state.finals.push(alt.transcript); state.finalWords.push(...(alt.words||[])); }
+        const joined = state.finals.join(' ');
+        if (d.speech_final || (joined.length > 220 && /[.?!]$/.test(joined))) commitDeepgram();
+        else showInterim(joined);
+      } else showInterim((state.finals.join(' ') + ' ' + alt.transcript).trim());
+    } else if (d.type === 'UtteranceEnd') commitDeepgram();
+  };
+  ws.onerror = () => setStatus('Deepgram 連線錯誤（檢查金鑰或網路）', 'err');
+  ws.onclose = e => {
+    clearInterval(state.keepAlive); try{ state.rec?.state !== 'inactive' && state.rec.stop(); }catch(_){}
+    commitDeepgram();
+    if (state.running){
+      if (e.code === 1008 || e.code === 4001) { setStatus('Deepgram 金鑰無效或權限不足', 'err'); stop(); return; }
+      setStatus('連線中斷，重新連線…'); setTimeout(() => state.running && startDeepgram(state.stream), 800);
+    }
+  };
+}
+function commitDeepgram(){
+  const text = state.finals.join(' ').trim(); const words = state.finalWords;
+  state.finals = []; state.finalWords = [];
+  if (!text) return;
+  const conf = words.length ? words.reduce((a,w)=>a+w.confidence,0)/words.length : null;
+  addUtterance(text, conf, words);
+}
+
+// ---------- Web Speech ----------
+function startWebSpeech(){
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) throw new Error('此瀏覽器不支援 Web Speech，請用 Chrome 或改用 Deepgram');
+  if ($('source').value === 'tab') alert('提醒：Web Speech 只能聽「預設麥克風」，無法直接辨識分頁音訊。要翻譯影片／會議請改用 Deepgram。');
+  const sr = new SR(); state.sr = sr;
+  sr.lang = $('lang').value === 'en' ? 'en-US' : $('lang').value;
+  sr.continuous = true; sr.interimResults = true; sr.maxAlternatives = 1;
+  sr.onresult = e => {
+    let interim = '';
+    for (let i = e.resultIndex; i < e.results.length; i++){
+      const r = e.results[i];
+      if (r.isFinal) addUtterance(r[0].transcript.trim(), r[0].confidence || null, null);
+      else interim += r[0].transcript;
+    }
+    showInterim(interim);
+  };
+  sr.onerror = e => { if (!['no-speech','aborted'].includes(e.error)) setStatus('Web Speech 錯誤：' + e.error, 'err'); };
+  sr.onend = () => state.running && state.sr === sr && setTimeout(() => { try{ sr.start(); }catch(_){} }, 200);
+  sr.start(); setStatus('🔴 收音中（Web Speech）');
+}
+
+// ---------- start / stop ----------
+async function start(){
+  if (!$('anthropicKey').value.trim()) return alert('請先填 Anthropic API Key');
+  try{
+    state.running = true; $('startBtn').textContent = '■ 停止';
+    setStatus('取得音訊中…');
+    state.stream = await getStream();
+    state.stream.getTracks().forEach(t => t.onended = () => state.running && stop());
+    startMeter(state.stream); listDevices();
+    if ($('engine').value === 'deepgram') startDeepgram(state.stream); else startWebSpeech();
+  }catch(e){ stop(); setStatus(e.message || String(e), 'err'); }
+}
+function stop(){
+  state.running = false; $('startBtn').textContent = '▶ 開始收音';
+  clearInterval(state.keepAlive);
+  try{ state.rec && state.rec.state !== 'inactive' && state.rec.stop(); }catch(_){}
+  try{ state.ws?.readyState === 1 && state.ws.send(JSON.stringify({type:'CloseStream'})); }catch(_){}
+  try{ state.sr?.stop(); }catch(_){}
+  state.sr = null;
+  state.stream?.getTracks().forEach(t => t.stop()); state.stream = null;
+  state.audioCtx?.close(); state.audioCtx = null;
+  showInterim(''); if (!$('status').classList.contains('err')) setStatus('已停止');
+}
+$('startBtn').onclick = () => state.running ? stop() : start();
+
+// ---------- rendering ----------
+function showInterim(t){ $('interim').textContent = t ? '… ' + t : ''; }
+const esc = s => s.replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function scrollEnd(){ if ($('autoscroll').checked) window.scrollTo({ top: document.body.scrollHeight, behavior:'smooth' }); }
+
+function addUtterance(text, conf, words){
+  if (!text) return;
+  $('empty')?.remove();
+  const u = { text, conf, time:new Date(), zh:'', ex:'' };
+  state.utterances.push(u);
+  const card = document.createElement('div'); card.className = 'card';
+  const enHtml = words && words.length
+    ? words.map(w => { const t = esc(w.punctuated_word || w.word); return w.confidence < 0.6 ? `<span class="low" title="信心 ${(w.confidence*100).toFixed(0)}%">${t}</span>` : t; }).join(' ')
+    : esc(text);
+  card.innerHTML = `<div class="en">${enHtml}</div><div class="zh">翻譯中…</div><div class="ex"></div>
+    <div class="meta">${u.time.toLocaleTimeString()}${conf != null ? ' · 辨識信心 ' + (conf*100).toFixed(0) + '%' : ''}</div>`;
+  $('feed').appendChild(card); scrollEnd();
+  translate(u, card);
+}
+
+// ---------- Claude ----------
+async function claudeStream({ system, messages, model, max_tokens = 1024 }, onText){
+  const res = await fetch('https://api.anthropic.com/v1/messages', {
+    method:'POST',
+    headers:{ 'content-type':'application/json', 'x-api-key':$('anthropicKey').value.trim(),
+      'anthropic-version':'2023-06-01', 'anthropic-dangerous-direct-browser-access':'true' },
+    body: JSON.stringify({ model, max_tokens, stream:true, system, messages })
+  });
+  if (!res.ok){ let m = res.status + ''; try{ m += ' ' + (await res.json()).error.message; }catch(_){} throw new Error(m); }
+  const reader = res.body.getReader(), dec = new TextDecoder(); let buf = '', full = '';
+  for(;;){
+    const { done, value } = await reader.read(); if (done) break;
+    buf += dec.decode(value, { stream:true });
+    const lines = buf.split('\n'); buf = lines.pop();
+    for (const line of lines){
+      if (!line.startsWith('data:')) continue;
+      let d; try{ d = JSON.parse(line.slice(5)); }catch(_){ continue; }
+      if (d.type === 'content_block_delta' && d.delta?.type === 'text_delta'){ full += d.delta.text; onText(full); }
+      else if (d.type === 'error') throw new Error(d.error?.message || 'stream error');
+    }
+  }
+  return full;
+}
+
+const EXPLAIN_RULE = {
+  off: '只輸出【譯】段落，不要輸出【解】。',
+  brief: '【解】段落：只挑真正值得說明的術語、俚語、雙關、文化背景、人名機構或可能誤聽處，最多 3 點，每點一行、以「・」開頭，總長不超過 80 字。若沒有值得解說的內容，【解】後面只寫「—」。',
+  detailed: '【解】段落：說明術語、俚語、文化背景、講者意圖與延伸知識，以「・」開頭分點，每點 1–2 句，總長不超過 250 字。'
+};
+
+async function translate(u, card){
+  const zhEl = card.querySelector('.zh'), exEl = card.querySelector('.ex');
+  const idx = state.utterances.indexOf(u);
+  const prev = state.utterances.slice(Math.max(0, idx-4), idx).map(x => x.text).join('\n');
+  const level = $('explain').value;
+  const system = `你是頂尖的英翻中即時口譯員兼講解者，服務台灣使用者。
+輸入是即時語音辨識（ASR）產生的英文，可能有誤聽、斷句不完整或缺標點。
+任務：
+1. 依前文與主題理解語意，翻成自然流暢的繁體中文（台灣用語）。專有名詞第一次出現可在括號保留英文。
+2. 若某字明顯是誤聽（音近而語意不通），依上下文推斷正確字詞翻譯，並在解說中標註「可能誤聽：X → Y」。
+3. 句子若明顯未講完，照實翻出片段，不要自行補完。
+輸出格式（嚴格遵守，不要其他文字）：
+【譯】中文翻譯
+【解】解說
+${EXPLAIN_RULE[level]}`;
+  const content = [
+    $('topic').value && `【主題／情境】${$('topic').value}`,
+    $('keyterms').value && `【專有名詞】${$('keyterms').value}`,
+    prev && `【前文（僅供參考，不用翻）】\n${prev}`,
+    `【本句（請翻譯）】\n${u.text}`
+  ].filter(Boolean).join('\n\n');
+  const render = full => {
+    const [a, b = ''] = full.split('【解】');
+    u.zh = a.replace('【譯】','').trim(); u.ex = b.trim() === '—' ? '' : b.trim();
+    zhEl.textContent = u.zh || '翻譯中…'; exEl.textContent = u.ex;
+  };
+  try{
+    render(await claudeStream({ system, model:$('model').value, max_tokens: level === 'detailed' ? 900 : 500,
+      messages:[{ role:'user', content }] }, render));
+  }catch(e){ zhEl.innerHTML = `<span class="err">翻譯失敗：${esc(e.message)}</span>`; }
+}
+
+// ---------- ask Claude ----------
+$('askBtn').onclick = async () => {
+  const q = $('askIn').value.trim(); if (!q) return;
+  if (!$('anthropicKey').value.trim()) return alert('請先填 Anthropic API Key');
+  const transcript = state.utterances.map(u => `EN: ${u.text}\n中: ${u.zh}`).join('\n\n') || '（目前還沒有內容）';
+  $('askOut').textContent = '思考中…'; $('askBtn').disabled = true;
+  try{
+    await claudeStream({ model: $('model').value === 'claude-haiku-5-5' ? 'claude-sonnet-5-5' : $('model').value, max_tokens:1500,
+      system:'你根據使用者提供的即時口譯逐字稿回答問題，用繁體中文（台灣用語），精簡清楚；逐字稿可能有語音辨識錯誤，必要時指出。',
+      messages:[{ role:'user', content:`【逐字稿${$('topic').value ? '，主題：'+$('topic').value : ''}】\n${transcript}\n\n【問題】${q}` }] },
+      t => $('askOut').textContent = t);
+  }catch(e){ $('askOut').innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+  $('askBtn').disabled = false;
+};
+
+// ---------- misc ----------
+$('clearBtn').onclick = () => { if (!confirm('清除所有內容？')) return; state.utterances = []; $('feed').innerHTML = '<div class="empty" id="empty">已清除。</div>'; };
+$('exportBtn').onclick = () => {
+  const md = `# 即時口譯紀錄 ${new Date().toLocaleString()}\n${$('topic').value ? '\n主題：' + $('topic').value + '\n' : ''}\n` +
+    state.utterances.map(u => `**${u.time.toLocaleTimeString()}** ${u.text}\n\n> ${u.zh}\n${u.ex ? '\n' + u.ex + '\n' : ''}`).join('\n---\n\n');
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([md], { type:'text/markdown' }));
+  a.download = `口譯紀錄-${new Date().toISOString().slice(0,10)}.md`; a.click();
+};
+</script>
+</body>
+</html>
